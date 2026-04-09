@@ -2,6 +2,8 @@
 
 An AI-powered customer support agent built with **LangGraph** and **Streamlit**.
 
+**Live Demo:** [https://customer-support-agent-tmgxmpeymasldwmnufqedr.streamlit.app/](https://customer-support-agent-tmgxmpeymasldwmnufqedr.streamlit.app/)
+
 ## Features
 
 | Feature           | Details                                                                               |
