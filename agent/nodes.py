@@ -16,7 +16,7 @@ import uuid
 from typing import Any
 
 from langchain_openai import ChatOpenAI
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, trim_messages
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage, trim_messages
 
 from agent.memory import load_user_history, save_query_record
 from agent.state import AgentState, QueryRecord
@@ -160,16 +160,37 @@ def process_query_node(state: AgentState) -> dict:
             "pending_resolution": greeting_reply,
         }
 
-    # Trim to last 5 non-system messages (preserves history system msg at front)
-    system_msgs = [m for m in messages if isinstance(m, SystemMessage)]
-    non_system = [m for m in messages if not isinstance(m, SystemMessage)]
+    # Extract user history from the most recent ToolMessage (injected by ToolNode)
+    # and convert it to a SystemMessage so OpenAI never sees an orphaned ToolMessage.
+    history_context = ""
+    for msg in reversed(messages):
+        if isinstance(msg, ToolMessage):
+            history_context = msg.content
+            break
+
+    # Keep only plain HumanMessage / AIMessage (no tool_calls) for conversation context.
+    # This prevents the "ToolMessage without preceding tool_calls" OpenAI error when
+    # trimming cuts the paired AIMessage(tool_calls) but leaves the ToolMessage.
+    conversation = [
+        m for m in messages
+        if isinstance(m, HumanMessage)
+        or (isinstance(m, AIMessage) and not getattr(m, "tool_calls", None))
+    ]
 
     # Filter out standalone greetings from context
-    non_system = [m for m in non_system if not (isinstance(m, HumanMessage) and _is_greeting(m.content))]
+    conversation = [
+        m for m in conversation
+        if not (isinstance(m, HumanMessage) and _is_greeting(m.content))
+    ]
 
-    # Keep last 5
-    trimmed = non_system[-5:]
-    context = system_msgs + trimmed
+    # Trim to last 5
+    trimmed = conversation[-5:]
+
+    # Build context: history as a SystemMessage, then conversation turns
+    context = []
+    if history_context:
+        context.append(SystemMessage(content=f"[USER HISTORY]\n{history_context}"))
+    context.extend(trimmed)
 
     llm = _get_llm()
     system_instruction = SystemMessage(content=_SYSTEM_PROMPT)
